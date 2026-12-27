@@ -1,0 +1,6 @@
+{
+  "name": "Corona de Ceniza",
+  "description": "Juego de plataformas y acción 3D de fantasía oscura medieval al estilo Epic Conquest con combos, esquivas, esqueletos, cerberos, medusas petrificantes, jefes épicos, árbol de habilidades y forja mejorable.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

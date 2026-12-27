@@ -1,0 +1,126 @@
+name: Compilar y Publicar APK Android (Corona de Ceniza)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Etiqueta de la versión en Releases (ej. v1.0.0)'
+        required: false
+        type: string
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build y Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Obtener código fuente
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Configurar Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Verificar y preparar Android SDK 35
+        run: |
+          if [ -z "${ANDROID_HOME:-}" ]; then
+            export ANDROID_HOME="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          SDKMANAGER=$(command -v sdkmanager || find "$ANDROID_HOME" -name sdkmanager -type f | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
+          fi
+
+      - name: Instalar dependencias del proyecto
+        run: npm install --legacy-peer-deps
+
+      - name: Compilar juego web (dist)
+        run: |
+          npm run build
+          test -f dist/index.html
+
+      - name: Sincronizar proyecto nativo Android (Capacitor 7)
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Asegurar icono de Corona de Ceniza y aceleración 3D
+        run: |
+          if [ -f "public/pwa-192x192.png" ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p "android/app/src/main/res/$dir"
+              cp public/pwa-192x192.png "android/app/src/main/res/$dir/ic_launcher.png"
+              cp public/pwa-192x192.png "android/app/src/main/res/$dir/ic_launcher_round.png"
+              cp public/pwa-192x192.png "android/app/src/main/res/$dir/ic_launcher_foreground.png"
+            done
+          fi
+
+      - name: Compilar APK debug instalable (Gradle)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Preparar CoronaDeCeniza.apk
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk CoronaDeCeniza.apk
+          ls -lh CoronaDeCeniza.apk
+
+      - name: Guardar APK como Artefacto de GitHub Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: CoronaDeCeniza-Android-APK
+          path: CoronaDeCeniza.apk
+          retention-days: 90
+
+      - name: Determinar etiqueta de Release
+        id: reltag
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+          else
+            TAG="v1.0.0"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Publicar APK en GitHub Releases (Assets)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.reltag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Corona de Ceniza ${{ steps.reltag.outputs.tag }}
+          body: |
+            ### Descargar e instalar en Android
+            1. En la sección **Assets** de abajo, toca **`CoronaDeCeniza.apk`** para descargarlo en tu celular.
+            2. Abre el archivo descargado.
+            3. Si Android lo pide, activa **Instalar aplicaciones de orígenes desconocidos**.
+            4. Pulsa **Instalar** y disfruta de **Corona de Ceniza**.
+          files: CoronaDeCeniza.apk
+          draft: false
+          prerelease: false
+          make_latest: 'true'

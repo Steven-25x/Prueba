@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0b0d12;
+    color: #ece6d9;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.touch-none-pad {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-px {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+.safe-pt {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+/* Custom hairline scrollbar for RPG modals */
+.medieval-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.medieval-scroll::-webkit-scrollbar-track {
+  background: rgba(12, 14, 20, 0.7);
+}
+.medieval-scroll::-webkit-scrollbar-thumb {
+  background: rgba(186, 146, 78, 0.45);
+}
+.medieval-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 170, 96, 0.7);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

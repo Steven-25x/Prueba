@@ -1,0 +1,15 @@
+{
+  "appId": "com.coronadeceniza.game",
+  "appName": "Corona de Ceniza",
+  "webDir": "dist",
+  "backgroundColor": "#0b0d12",
+  "android": {
+    "backgroundColor": "#0b0d12",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
