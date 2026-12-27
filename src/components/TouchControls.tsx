@@ -93,6 +93,8 @@ export function TouchControls({
 
   const petrified = snap.petrifyTimer > 0;
   const cd = snap.skillCooldowns;
+  const flameCanUpgrade =
+    snap.flameLevel < 10 && snap.flameUpgradeCost > 0 && snap.magicXp >= snap.flameUpgradeCost;
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-20 flex items-end justify-between safe-pb safe-px pb-4 sm:pb-6 pointer-events-none">
@@ -169,10 +171,12 @@ export function TouchControls({
         <div className="flex items-center gap-2">
           <RoundActionBtn
             size={48}
-            label="Ígneo"
-            accent="#e86a2c"
+            label="Llamas"
+            badge={`Nv.${snap.flameLevel}`}
+            accent={flameCanUpgrade ? '#ff9f43' : '#ff7b24'}
             cd={cd.ember}
             maxCd={cd.emberMax}
+            upgradeReady={flameCanUpgrade}
             onPress={() => onSkill('ember')}
             icon={<Flame className="w-5 h-5 text-[#ff9357]" />}
           />
@@ -263,6 +267,8 @@ interface RoundActionBtnProps {
   cd?: number;
   maxCd?: number;
   highlight?: boolean;
+  upgradeReady?: boolean;
+  badge?: string;
   onPress: () => void;
 }
 
@@ -274,48 +280,68 @@ function RoundActionBtn({
   cd = 0,
   maxCd = 1,
   highlight = false,
+  upgradeReady = false,
+  badge,
   onPress,
 }: RoundActionBtnProps) {
   const ready = cd <= 0.05;
   const pct = ready ? 0 : Math.min(100, (cd / Math.max(0.1, maxCd)) * 100);
 
   return (
-    <button
-      type="button"
-      onPointerDown={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onPress();
-      }}
-      aria-label={label}
-      className="relative rounded-full overflow-hidden flex flex-col items-center justify-center border-2 active:scale-92 transition-transform shadow-[0_4px_14px_rgba(0,0,0,0.62)]"
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: highlight ? 'rgba(54, 108, 86, 0.88)' : 'rgba(11, 13, 18, 0.78)',
-        borderColor: ready ? accent : 'rgba(120, 115, 105, 0.45)',
-      }}
-    >
-      {!ready && (
-        <div
-          className="absolute inset-x-0 bottom-0 bg-[#050608]/82 pointer-events-none"
-          style={{ height: `${pct}%` }}
-        />
-      )}
-      <div className="relative z-10 pointer-events-none flex flex-col items-center justify-center">
-        {ready ? (
-          icon
-        ) : (
-          <span className="text-[11px] font-mono font-bold tabular-nums text-[#f2e8d2]">
-            {cd.toFixed(0)}s
+    <div className="relative">
+      <button
+        type="button"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onPress();
+        }}
+        aria-label={label}
+        className="relative rounded-full overflow-hidden flex flex-col items-center justify-center border-2 active:scale-92 transition-transform shadow-[0_4px_14px_rgba(0,0,0,0.62)]"
+        style={{
+          width: size,
+          height: size,
+          backgroundColor: highlight
+            ? 'rgba(54, 108, 86, 0.88)'
+            : upgradeReady
+              ? 'rgba(56, 26, 12, 0.86)'
+              : 'rgba(11, 13, 18, 0.78)',
+          borderColor: ready ? accent : 'rgba(120, 115, 105, 0.45)',
+        }}
+      >
+        {!ready && (
+          <div
+            className="absolute inset-x-0 bottom-0 bg-[#050608]/82 pointer-events-none"
+            style={{ height: `${pct}%` }}
+          />
+        )}
+        <div className="relative z-10 pointer-events-none flex flex-col items-center justify-center">
+          {ready ? (
+            icon
+          ) : (
+            <span className="text-[11px] font-mono font-bold tabular-nums text-[#f2e8d2]">
+              {cd.toFixed(0)}s
+            </span>
+          )}
+        </div>
+        {ready && (
+          <span className="relative z-10 text-[9px] font-medium text-[#e6dcc6] leading-none mt-0.5 pointer-events-none">
+            {label}
           </span>
         )}
-      </div>
-      {ready && (
-        <span className="relative z-10 text-[9px] font-medium text-[#e6dcc6] leading-none mt-0.5 pointer-events-none">
-          {label}
+      </button>
+      {badge && (
+        <span
+          className="absolute -top-1 -right-1 pointer-events-none px-1 py-0.5 text-[8px] font-mono font-bold leading-none border"
+          style={{
+            backgroundColor: upgradeReady ? '#e66f24' : '#18120e',
+            borderColor: upgradeReady ? '#ffd075' : 'rgba(255, 147, 69, 0.6)',
+            color: upgradeReady ? '#1a0d05' : '#ffc46b',
+          }}
+        >
+          {upgradeReady ? `${badge}↑` : badge}
         </span>
       )}
-    </button>
+    </div>
   );
 }

@@ -4,6 +4,7 @@ import { EpicAudioEngine } from './audio';
 import {
   createBrazierProp,
   createEnemyRig,
+  createFireballProjectileMesh,
   createHeroRig,
   createPortalGate,
   createRunicChest,
@@ -12,9 +13,13 @@ import {
 } from './models';
 import {
   canUnlockSkill,
+  canUpgradeFlame,
   computeDerivedStats,
+  computeFlameStats,
   createDefaultSave,
   EQUIPMENT_DEFS,
+  FLAME_MAX_LEVEL,
+  flameXpCost,
   getUpgradeCost,
   loadSave,
   writeSave,
@@ -63,6 +68,25 @@ interface ActiveEnemy {
   summonedPhase: boolean;
   animTime: number;
   baseY: number;
+  burnTimer: number;
+  burnDps: number;
+  burnTick: number;
+}
+
+interface ActiveFireball {
+  mesh: THREE.Group;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  damage: number;
+  blastRadius: number;
+  burnDps: number;
+  trailTimer: number;
 }
 
 interface ActiveChest {
@@ -224,12 +248,12 @@ export class CoronaGameEngine {
   private cdSeal = 0;
   private cdHeavy = 0;
 
-  // Camera
+  // Camera (elevated 3/4 ARPG angle ~45° pitch)
   private camYaw = 0;
-  private camPitch = 0.42;
-  private camDist = 11.8;
+  private camPitch = 0.78;
+  private camDist = 13.6;
   private camTargetX = 0;
-  private camTargetY = 1.6;
+  private camTargetY = 1.18;
   private camTargetZ = 16;
   private shakeAmp = 0;
   private titleOrbit = 0;
@@ -245,11 +269,14 @@ export class CoronaGameEngine {
   // Entities & pools
   private enemies: ActiveEnemy[] = [];
   private chests: ActiveChest[] = [];
+  private fireballs: ActiveFireball[] = [];
   private particles: Particle[] = [];
   private particlePool: THREE.Mesh[] = [];
   private shockwaves: ShockwaveRing[] = [];
   private damageNumbers: WorldDamageNumber[] = [];
   private nextId = 1;
+  private fireballCastSpawned = false;
+  private flameHintShown = false;
 
   // Banner / toast
   private bannerText = '';
@@ -508,6 +535,16 @@ export class CoronaGameEngine {
       (s.mesh.material as THREE.Material).dispose();
     });
     this.shockwaves = [];
+    this.fireballs.forEach((f) => {
+      this.vfxGroup.remove(f.mesh);
+      f.mesh.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          (o.material as THREE.Material).dispose();
+        }
+      });
+    });
+    this.fireballs = [];
     this.damageNumbers = [];
 
     // Update atmosphere & lighting
@@ -741,8 +778,8 @@ export class CoronaGameEngine {
       trim.position.set(p.x, p.h - 0.38, p.z);
       grp.add(base, top, trim);
     } else {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, p.d), baseMat);
-      body.position.set(p.x, p.y - p.h / 2, p.z);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(p.w, Math.max(0.05, p.h - 0.03), p.d), baseMat);
+      body.position.set(p.x, p.y - p.h / 2 - 0.015, p.z);
       body.castShadow = true;
       body.receiveShadow = true;
       grp.add(body);
@@ -864,6 +901,9 @@ export class CoronaGameEngine {
       summonedPhase: false,
       animTime: Math.random() * 6,
       baseY: groundY,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTick: 0,
     };
     this.enemies.push(enemy);
     this.spawnBurst(x, groundY + 1.1, z, this.zone.accentColor, rig.isBoss ? 22 : 8, 4.5);
@@ -980,6 +1020,25 @@ export class CoronaGameEngine {
     this.hp = Math.min(this.stats.maxHp, this.hp + Math.max(0, this.stats.maxHp - oldMaxHp));
     this.audio.playLevelUp();
     this.showToast(`Habilidad mejorada: ${skill.name}`);
+    this.emitSnapshot();
+    return true;
+  }
+
+  public upgradeFlameMagic(): boolean {
+    if (!canUpgradeFlame(this.save)) return false;
+    this.audio.unlock();
+    const cost = flameXpCost(this.save.flameLevel);
+    this.save.magicXp -= cost;
+    this.save.flameLevel = Math.min(FLAME_MAX_LEVEL, this.save.flameLevel + 1);
+    writeSave(this.save);
+    this.audio.playLevelUp();
+    this.audio.playSkill('ember');
+    this.spawnBurst(this.px, this.py + 1.3, this.pz, 0xff8b24, 24, 6.4);
+    const fStats = computeFlameStats(this.save.flameLevel, this.stats.emberRank);
+    this.showToast(
+      `¡Poder de las Llamas Nv.${this.save.flameLevel}! (${fStats.count} ${fStats.count === 1 ? 'bola' : 'bolas'} de fuego)`,
+    );
+    this.flameHintShown = false;
     this.emitSnapshot();
     return true;
   }
@@ -1146,7 +1205,7 @@ export class CoronaGameEngine {
         this.camTouchX = t.clientX;
         this.camTouchY = t.clientY;
         this.camYaw -= dx * 0.0075;
-        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, 0.2, 0.85);
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, 0.32, 1.05);
         break;
       }
     }
@@ -1251,7 +1310,7 @@ export class CoronaGameEngine {
     this.lastMouseY = e.clientY;
     this.rightMoved += Math.abs(dx) + Math.abs(dy);
     this.camYaw -= dx * 0.006;
-    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0045, 0.2, 0.85);
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0045, 0.32, 1.05);
   }
 
   private handleMouseUp(e: MouseEvent): void {
@@ -1266,7 +1325,7 @@ export class CoronaGameEngine {
 
   private handleWheel(e: WheelEvent): void {
     if (this.mode !== 'playing') return;
-    this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.008, 7.5, 17.5);
+    this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.008, 7.0, 19.0);
   }
 
   // ---- Combat & Actions ----
@@ -1379,10 +1438,11 @@ export class CoronaGameEngine {
     }
 
     if (req === 'ember') {
-      if (this.cdEmber > 0 || this.mana < 22) return;
-      this.mana -= 22;
-      this.cdEmber = Math.max(3.6, 6.2 - (this.stats.emberRank - 1) * 1.2);
-      this.startAttack('ember', 0.42, 0xff762e);
+      const fStats = computeFlameStats(this.save.flameLevel, this.stats.emberRank);
+      if (this.cdEmber > 0 || this.mana < fStats.manaCost) return;
+      this.mana -= fStats.manaCost;
+      this.cdEmber = fStats.cooldown;
+      this.startAttack('ember', 0.68, 0xff762e);
       this.audio.playSkill('ember');
       return;
     }
@@ -1425,15 +1485,16 @@ export class CoronaGameEngine {
     this.attackDuration = duration;
     this.attackTimer = duration;
     this.attackHitDone = false;
+    this.fireballCastSpawned = false;
     this.comboResetTimer = 0.85;
     this.outOfCombatTimer = 0;
 
-    // Soft lock-on toward nearest enemy in front
+    // Soft lock-on toward nearest enemy (longer range for Flame Power fireballs!)
     let nearest: ActiveEnemy | null = null;
-    let bestDist = 7.5;
+    let bestDist = kind === 'ember' ? 24.0 : 7.5;
     for (const e of this.enemies) {
       const dist = Math.hypot(e.x - this.px, e.z - this.pz);
-      if (dist < bestDist && Math.abs(e.y - this.py) < 2.6) {
+      if (dist < bestDist && Math.abs(e.y - this.py) < 4.5) {
         bestDist = dist;
         nearest = e;
       }
@@ -1442,8 +1503,17 @@ export class CoronaGameEngine {
       this.pYaw = Math.atan2(nearest.x - this.px, nearest.z - this.pz);
     }
 
+    if (kind === 'ember') {
+      // Plant stance firmly to charge and hurl fireballs from the left palm
+      this.pvx *= 0.2;
+      this.pvz *= 0.2;
+      this.hero.leftHandFireball.visible = true;
+      this.spawnBurst(this.px, this.py + 1.25, this.pz, 0xff9a2e, 10, 3.2);
+      return;
+    }
+
     // Forward combat lunge
-    const lunge = kind === 'ember' ? 16.5 : kind === 'light3' || kind === 'heavy' ? 7.8 : kind === 'whirl' ? 2.5 : 5.2;
+    const lunge = kind === 'light3' || kind === 'heavy' ? 7.8 : kind === 'whirl' ? 2.5 : 5.2;
     this.pvx = Math.sin(this.pYaw) * lunge;
     this.pvz = Math.cos(this.pYaw) * lunge;
 
@@ -1453,8 +1523,89 @@ export class CoronaGameEngine {
     this.slashArcMesh.visible = true;
     const mat = this.slashArcMesh.material as THREE.MeshBasicMaterial;
     mat.color.setHex(arcColor);
-    const scale = kind === 'whirl' ? 1.55 : kind === 'heavy' || kind === 'ember' ? 1.35 : kind === 'light3' ? 1.25 : 1.0;
+    const scale = kind === 'whirl' ? 1.55 : kind === 'heavy' ? 1.35 : kind === 'light3' ? 1.25 : 1.0;
     this.slashArcMesh.scale.set(scale, scale, 1);
+  }
+
+  private launchFireballs(): void {
+    const fStats = computeFlameStats(this.save.flameLevel, this.stats.emberRank);
+    this.hero.leftHandFireball.getWorldPosition(_vecB);
+    const ox = _vecB.x;
+    const oy = Math.max(this.py + 1.05, _vecB.y);
+    const oz = _vecB.z;
+
+    const count = fStats.count;
+    const baseYaw = this.pYaw;
+    const spreadStep = count === 1 ? 0 : Math.min(0.24, 0.72 / (count - 1));
+    const speed = 21.5;
+
+    for (let i = 0; i < count; i++) {
+      const offset = (i - (count - 1) / 2) * spreadStep;
+      const yaw = baseYaw + offset;
+      const scale = 0.92 + Math.min(0.55, (this.save.flameLevel - 1) * 0.06);
+      const mesh = createFireballProjectileMesh(scale);
+      mesh.position.set(ox, oy, oz);
+      this.vfxGroup.add(mesh);
+
+      const crit = Math.random() < this.stats.critChance;
+      const dmg = Math.round(this.stats.attack * fStats.damageMult * (crit ? 1.45 : 1));
+      this.fireballs.push({
+        mesh,
+        x: ox,
+        y: oy,
+        z: oz,
+        vx: Math.sin(yaw) * speed,
+        vy: 0.4,
+        vz: Math.cos(yaw) * speed,
+        life: 0,
+        maxLife: 1.85,
+        damage: dmg,
+        blastRadius: fStats.blastRadius,
+        burnDps: fStats.burnDps,
+        trailTimer: 0,
+      });
+    }
+
+    this.shakeAmp = Math.max(this.shakeAmp, 0.24);
+    this.spawnBurst(ox, oy, oz, 0xffaa33, 14, 5.2);
+    this.audio.playHit(true, false);
+  }
+
+  private detonateFireball(fb: ActiveFireball): void {
+    this.vfxGroup.remove(fb.mesh);
+    fb.mesh.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
+      }
+    });
+
+    this.spawnShockwave(fb.x, Math.max(0.18, fb.y - 0.55), fb.z, fb.blastRadius, 0xff6a18, false, 0);
+    this.spawnBurst(fb.x, fb.y, fb.z, 0xff9d2e, 18, 6.8);
+    this.shakeAmp = Math.max(this.shakeAmp, 0.34);
+    this.audio.playHit(true, true);
+
+    let hitAny = false;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      const dx = e.x - fb.x;
+      const dz = e.z - fb.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= fb.blastRadius + e.rig.radius && Math.abs(e.y + e.rig.height * 0.5 - fb.y) < 3.6) {
+        const falloff = dist < fb.blastRadius * 0.5 ? 1.0 : 0.82;
+        const dmg = Math.round(fb.damage * falloff);
+        this.damageEnemy(e, dmg, dmg >= fb.damage, true, dx, dz, 7.5);
+        if (fb.burnDps > 0 && e.hp > 0) {
+          e.burnTimer = Math.max(e.burnTimer, 3.6);
+          e.burnDps = Math.max(e.burnDps, fb.burnDps);
+        }
+        hitAny = true;
+      }
+    }
+    if (hitAny) {
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.032);
+      this.mana = Math.min(this.stats.maxMana, this.mana + 4);
+    }
   }
 
   private resolvePlayerHitbox(): void {
@@ -1595,6 +1746,24 @@ export class CoronaGameEngine {
       const gainedShards = e.isBoss ? 3 : 1;
       this.save.shards += gainedShards;
       this.addFloatingNumber(`+${gainedShards} Frag.`, e.x, e.y + 1.9, e.z, '#7fd9ff', 1.0);
+    }
+    const magicXpGain =
+      e.kind === 'boss_euryale'
+        ? 300
+        : e.kind === 'boss_ortros'
+          ? 220
+          : e.kind === 'boss_ossario'
+            ? 160
+            : e.kind === 'medusa'
+              ? 45
+              : e.kind === 'cerberus'
+                ? 40
+                : 25;
+    this.save.magicXp += magicXpGain;
+    this.addFloatingNumber(`+${magicXpGain} EXP Llama`, e.x, e.y + 1.45, e.z, '#ffaa44', 0.96);
+    if (!this.flameHintShown && canUpgradeFlame(this.save)) {
+      this.flameHintShown = true;
+      this.showToast('¡Puedes mejorar Poder de las Llamas en Habilidades (T)!');
     }
     this.grantXp(e.xpReward);
     writeSave(this.save);
@@ -1883,13 +2052,33 @@ export class CoronaGameEngine {
     this.updateEnvironmentAnim(dt);
 
     if (this.mode === 'title') {
-      this.titleOrbit += dt * 0.14;
-      const r = 20.5;
-      this.camera.position.set(Math.sin(this.titleOrbit) * r, 8.2, Math.cos(this.titleOrbit) * r - 2);
-      this.camera.lookAt(0, 2.2, -1);
-      // Gentle hero idle breathing
-      this.hero.body.position.y = Math.sin(this.elapsed * 2.1) * 0.04;
-      this.hero.cape.rotation.x = 0.22 + Math.sin(this.elapsed * 2.8) * 0.08;
+      this.titleOrbit += dt * 0.42;
+      // Eye-level full-body front showcase camera clearly displaying the character from head to boots with rune sword & palm fireball!
+      const sway = Math.sin(this.titleOrbit) * 0.42;
+      const dist = 4.35;
+      const hx = this.px;
+      const hy = this.py;
+      const hz = this.pz;
+      const frontAngle = this.pYaw + sway;
+      this.camera.position.set(
+        hx + Math.sin(frontAngle) * dist,
+        hy + 1.28,
+        hz + Math.cos(frontAngle) * dist,
+      );
+      this.camera.lookAt(hx, hy + 1.06, hz);
+
+      // Gentle heroic idle pose with glowing palm fireball
+      this.hero.body.position.y = Math.sin(this.elapsed * 2.1) * 0.025;
+      this.hero.rightArm.rotation.set(0.18, -0.35, -0.45);
+      this.hero.leftArm.rotation.set(-1.35, 0.25, 0.28);
+      this.hero.leftHandFireball.visible = true;
+      const pulse = 0.86 + Math.sin(this.elapsed * 6.5) * 0.08;
+      this.hero.leftHandFireball.scale.setScalar(pulse);
+      this.hero.leftHandFireball.rotation.y += dt * 3.8;
+      this.hero.leftHandFireball.rotation.z += dt * 2.4;
+      this.hero.flameLight.intensity = 10 + Math.sin(this.elapsed * 11) * 2.5;
+      this.hero.ponytail.rotation.x = 0.32 + Math.sin(this.elapsed * 2.8) * 0.07;
+      this.hero.ponytail.rotation.z = -0.45 + Math.cos(this.elapsed * 2.1) * 0.05;
       this.animateEnemiesIdle(dt);
       return;
     }
@@ -2024,7 +2213,13 @@ export class CoronaGameEngine {
         this.pvz = THREE.MathUtils.damp(this.pvz, iz * 2.2, 8, dt);
 
         const prog = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
-        if (!this.attackHitDone && prog >= 0.34) {
+        if (this.attackKind === 'ember') {
+          // Launch blazing fireballs right as the left palm thrusts forward!
+          if (!this.fireballCastSpawned && prog >= 0.42) {
+            this.fireballCastSpawned = true;
+            this.launchFireballs();
+          }
+        } else if (!this.attackHitDone && prog >= 0.34) {
           this.attackHitDone = true;
           this.resolvePlayerHitbox();
         }
@@ -2135,43 +2330,91 @@ export class CoronaGameEngine {
       // Frozen stone pose
       this.hero.body.rotation.x = 0;
       this.hero.body.rotation.y = 0;
+      this.hero.leftHandFireball.visible = false;
+      this.hero.flameLight.intensity = 0;
     } else if (this.dodgeTimer > 0) {
       const p = 1 - this.dodgeTimer / 0.28;
       this.hero.body.rotation.x = p * Math.PI * 2;
       this.hero.body.position.y = Math.sin(p * Math.PI) * 0.35;
+      this.hero.leftHandFireball.visible = false;
+      this.hero.flameLight.intensity = 0;
     } else {
       this.hero.body.rotation.x = moving ? 0.14 : 0;
       if (this.attackTimer > 0) {
         const prog = 1 - this.attackTimer / Math.max(0.01, this.attackDuration);
-        if (this.attackKind === 'whirl') {
+        if (this.attackKind === 'ember') {
+          // Two-phase Flame Cast animation matching the reference pose:
+          // Phase 1 (0..0.42): Charge blazing vortex in raised left palm, draw sword back-right!
+          // Phase 2 (0.42..1): Thrust left palm forward to launch fireballs!
+          if (prog < 0.42) {
+            const c = prog / 0.42;
+            this.hero.body.rotation.y = THREE.MathUtils.lerp(0, -0.35, c);
+            this.hero.rightArm.rotation.set(0.28 * c, -0.45 * c, -0.58 * c);
+            this.hero.leftArm.rotation.set(-1.35 * c, 0.22 * c, 0.28 * c);
+            this.hero.leftHandFireball.visible = true;
+            this.hero.leftHandFireball.scale.setScalar(0.35 + c * 0.92);
+            this.hero.flameLight.intensity = 5 + c * 15;
+          } else {
+            const r = (prog - 0.42) / 0.58;
+            const thrust = Math.sin(Math.min(1, r * 2.1) * Math.PI * 0.5);
+            this.hero.body.rotation.y = THREE.MathUtils.lerp(-0.35, 0.32, thrust);
+            this.hero.body.rotation.x = 0.16 * (1 - r);
+            this.hero.rightArm.rotation.set(0.32, -0.5, -0.62);
+            this.hero.leftArm.rotation.set(-1.62 + r * 0.35, -0.15, 0.1);
+            this.hero.leftHandFireball.visible = r < 0.45;
+            this.hero.leftHandFireball.scale.setScalar(Math.max(0.05, 1.35 * (1 - r * 2.1)));
+            this.hero.flameLight.intensity = Math.max(0, 18 * (1 - r * 1.9));
+          }
+          this.hero.leftHandFireball.rotation.y += dt * 11;
+          this.hero.leftHandFireball.rotation.z += dt * 7;
+        } else if (this.attackKind === 'whirl') {
           this.hero.body.rotation.y = prog * Math.PI * 4;
-          this.hero.rightArm.rotation.x = -1.25;
-          this.hero.rightArm.rotation.z = -1.2;
+          this.hero.rightArm.rotation.set(-1.25, 0, 1.15);
+          this.hero.leftArm.rotation.set(-0.85, -0.35, 0.4);
+          this.hero.leftHandFireball.visible = false;
+          this.hero.flameLight.intensity = 0;
         } else {
           const swing = Math.sin(prog * Math.PI);
           this.hero.body.rotation.y = (this.attackKind === 'light2' ? -1 : 1) * (prog - 0.5) * 1.4;
-          this.hero.rightArm.rotation.x = -1.55 + swing * 1.85;
-          this.hero.rightArm.rotation.z = (this.attackKind === 'light2' ? 0.85 : -0.85) * swing;
+          this.hero.rightArm.rotation.set(
+            -1.45 + swing * 1.8,
+            0.25 * (1 - swing),
+            (this.attackKind === 'light2' ? -0.82 : 0.82) * swing,
+          );
+          this.hero.leftArm.rotation.set(-0.6 * swing, -0.3, 0.2);
+          this.hero.leftHandFireball.visible = false;
+          this.hero.flameLight.intensity = 0;
         }
       } else {
+        this.hero.leftHandFireball.visible = false;
+        this.hero.flameLight.intensity = 0;
         this.hero.body.rotation.y = THREE.MathUtils.damp(this.hero.body.rotation.y, 0, 14, dt);
-        this.hero.rightArm.rotation.x = THREE.MathUtils.damp(this.hero.rightArm.rotation.x, 0, 12, dt);
-        this.hero.rightArm.rotation.z = THREE.MathUtils.damp(this.hero.rightArm.rotation.z, 0, 12, dt);
 
         if (speed > 0.6 && this.grounded) {
           const t = this.elapsed * 12.5;
           this.hero.leftLeg.rotation.x = Math.sin(t) * 0.72;
           this.hero.rightLeg.rotation.x = -Math.sin(t) * 0.72;
-          this.hero.leftArm.rotation.x = -Math.sin(t) * 0.45;
-          this.hero.body.position.y = Math.abs(Math.sin(t)) * 0.09;
+          this.hero.rightArm.rotation.x = THREE.MathUtils.damp(this.hero.rightArm.rotation.x, -0.18 + Math.sin(t) * 0.14, 12, dt);
+          this.hero.rightArm.rotation.y = THREE.MathUtils.damp(this.hero.rightArm.rotation.y, 0.34, 12, dt);
+          this.hero.rightArm.rotation.z = THREE.MathUtils.damp(this.hero.rightArm.rotation.z, -0.12, 12, dt);
+          this.hero.leftArm.rotation.x = -Math.sin(t) * 0.52;
+          this.hero.leftArm.rotation.y = THREE.MathUtils.damp(this.hero.leftArm.rotation.y, 0, 12, dt);
+          this.hero.leftArm.rotation.z = THREE.MathUtils.damp(this.hero.leftArm.rotation.z, 0.12, 12, dt);
+          this.hero.body.position.y = Math.abs(Math.sin(t)) * 0.08;
         } else {
           this.hero.leftLeg.rotation.x = THREE.MathUtils.damp(this.hero.leftLeg.rotation.x, 0, 12, dt);
           this.hero.rightLeg.rotation.x = THREE.MathUtils.damp(this.hero.rightLeg.rotation.x, 0, 12, dt);
-          this.hero.leftArm.rotation.x = THREE.MathUtils.damp(this.hero.leftArm.rotation.x, 0, 12, dt);
-          this.hero.body.position.y = Math.sin(this.elapsed * 2.5) * 0.03;
+          this.hero.rightArm.rotation.x = THREE.MathUtils.damp(this.hero.rightArm.rotation.x, -0.34, 12, dt);
+          this.hero.rightArm.rotation.y = THREE.MathUtils.damp(this.hero.rightArm.rotation.y, 0.42, 12, dt);
+          this.hero.rightArm.rotation.z = THREE.MathUtils.damp(this.hero.rightArm.rotation.z, -0.14, 12, dt);
+          this.hero.leftArm.rotation.x = THREE.MathUtils.damp(this.hero.leftArm.rotation.x, -0.48, 12, dt);
+          this.hero.leftArm.rotation.y = THREE.MathUtils.damp(this.hero.leftArm.rotation.y, -0.4, 12, dt);
+          this.hero.leftArm.rotation.z = THREE.MathUtils.damp(this.hero.leftArm.rotation.z, 0.22, 12, dt);
+          this.hero.body.position.y = Math.sin(this.elapsed * 2.5) * 0.028;
         }
       }
-      this.hero.cape.rotation.x = 0.2 + Math.min(0.65, speed * 0.06) + Math.sin(this.elapsed * 4.5) * 0.07;
+      this.hero.ponytail.rotation.x = 0.3 + Math.min(0.6, speed * 0.055) + Math.sin(this.elapsed * 4.8) * 0.08;
+      this.hero.ponytail.rotation.z = -0.45 + Math.cos(this.elapsed * 3.6) * 0.06;
     }
 
     // Hero hurt emissive flash
@@ -2225,6 +2468,23 @@ export class CoronaGameEngine {
           m.emissive.copy(e.rig.baseEmissive[idx]);
           m.emissiveIntensity = e.rig.baseEmissive[idx].r + e.rig.baseEmissive[idx].g + e.rig.baseEmissive[idx].b > 0.1 ? 1.8 : 0;
         });
+      }
+
+      // Burn damage over time from Flame Magic fireballs
+      if (e.burnTimer > 0 && e.hp > 0) {
+        e.burnTimer -= dt;
+        e.burnTick += dt;
+        if (e.burnTick >= 0.55) {
+          e.burnTick = 0;
+          const bDmg = Math.max(2, Math.round(e.burnDps * 0.55));
+          e.hp -= bDmg;
+          this.spawnBurst(e.x, e.y + e.rig.height * 0.5, e.z, 0xff6e1f, 3, 2.5);
+          this.addFloatingNumber(`${bDmg}`, e.x + (Math.random() - 0.5) * 0.4, e.y + e.rig.height + 0.15, e.z, '#ff8e38', 0.85);
+          if (e.hp <= 0) {
+            this.killEnemy(e);
+            continue;
+          }
+        }
       }
 
       const dx = this.px - e.x;
@@ -2430,6 +2690,69 @@ export class CoronaGameEngine {
   }
 
   private updateVfx(dt: number): void {
+    // Active Fireball Projectiles (soft homing, ember trail, impact blast!)
+    for (let i = this.fireballs.length - 1; i >= 0; i--) {
+      const fb = this.fireballs[i];
+      fb.life += dt;
+      if (fb.life >= fb.maxLife) {
+        this.detonateFireball(fb);
+        this.fireballs.splice(i, 1);
+        continue;
+      }
+
+      // Gentle soft homing toward closest enemy
+      let target: ActiveEnemy | null = null;
+      let bestDist = 14.0;
+      for (const e of this.enemies) {
+        const d = Math.hypot(e.x - fb.x, e.z - fb.z);
+        if (d < bestDist) {
+          bestDist = d;
+          target = e;
+        }
+      }
+      if (target) {
+        const spd = Math.max(16, Math.hypot(fb.vx, fb.vz));
+        const dx = target.x - fb.x;
+        const dy = target.y + target.rig.height * 0.55 - fb.y;
+        const dz = target.z - fb.z;
+        const dist = Math.max(0.1, Math.hypot(dx, dy, dz));
+        fb.vx = THREE.MathUtils.damp(fb.vx, (dx / dist) * spd, 4.2, dt);
+        fb.vy = THREE.MathUtils.damp(fb.vy, (dy / dist) * spd, 4.2, dt);
+        fb.vz = THREE.MathUtils.damp(fb.vz, (dz / dist) * spd, 4.2, dt);
+      }
+
+      fb.x += fb.vx * dt;
+      fb.y = Math.max(0.45, fb.y + fb.vy * dt);
+      fb.z += fb.vz * dt;
+      fb.mesh.position.set(fb.x, fb.y, fb.z);
+      fb.mesh.rotation.y += dt * 9.5;
+      fb.mesh.rotation.z += dt * 7.2;
+
+      fb.trailTimer += dt;
+      if (fb.trailTimer >= 0.045) {
+        fb.trailTimer = 0;
+        this.spawnBurst(fb.x, fb.y, fb.z, Math.random() > 0.4 ? 0xff7b1f : 0xffd14a, 2, 1.8);
+      }
+
+      // Direct hit check against enemies or arena perimeter
+      let hit =
+        Math.abs(fb.x) > this.zone.halfW + 0.5 ||
+        Math.abs(fb.z) > this.zone.halfD + 0.5;
+      if (!hit) {
+        for (const e of this.enemies) {
+          const d = Math.hypot(e.x - fb.x, e.z - fb.z);
+          if (d <= e.rig.radius + 0.7 && Math.abs(e.y + e.rig.height * 0.5 - fb.y) < 2.2) {
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (hit) {
+        this.detonateFireball(fb);
+        this.fireballs.splice(i, 1);
+      }
+    }
+
     // Particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -2492,7 +2815,7 @@ export class CoronaGameEngine {
     const sy = (Math.random() - 0.5) * this.shakeAmp * 0.7;
 
     this.camTargetX = THREE.MathUtils.damp(this.camTargetX, this.px, 10, dt);
-    this.camTargetY = THREE.MathUtils.damp(this.camTargetY, this.py + 1.65, 8, dt);
+    this.camTargetY = THREE.MathUtils.damp(this.camTargetY, this.py + 1.18, 8, dt);
     this.camTargetZ = THREE.MathUtils.damp(this.camTargetZ, this.pz, 10, dt);
 
     const hDist = Math.cos(this.camPitch) * this.camDist;
@@ -2618,7 +2941,7 @@ export class CoronaGameEngine {
       petrifyStruggle: this.petrifyStruggle,
       skillCooldowns: {
         ember: this.cdEmber,
-        emberMax: Math.max(3.6, 6.2 - (this.stats.emberRank - 1) * 1.2),
+        emberMax: computeFlameStats(this.save.flameLevel, this.stats.emberRank).cooldown,
         whirl: this.cdWhirl,
         whirlMax: Math.max(4.8, 7.8 - (this.stats.whirlRank - 1) * 1.4),
         seal: this.cdSeal,
@@ -2633,6 +2956,10 @@ export class CoronaGameEngine {
       totalKills: this.save.totalKills,
       bestCombo: this.save.bestCombo,
       muted: this.save.muted,
+      flameLevel: this.save.flameLevel,
+      magicXp: this.save.magicXp,
+      flameUpgradeCost: flameXpCost(this.save.flameLevel),
+      flameStats: computeFlameStats(this.save.flameLevel, this.stats.emberRank),
       bannerText: this.bannerText,
       bannerSub: this.bannerSub,
       bannerAlpha,

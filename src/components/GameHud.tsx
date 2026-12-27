@@ -1,4 +1,4 @@
-import { Gamepad2, Hammer, Pause, Shield, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { Flame, Gamepad2, Hammer, Pause, Shield, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { HudSnapshot } from '../game/types';
 
 interface GameHudProps {
@@ -27,6 +27,8 @@ export function GameHud({
   const mpPct = Math.max(0, Math.min(100, (snap.mana / Math.max(1, snap.maxMana)) * 100));
   const xpPct = Math.max(0, Math.min(100, (snap.xp / Math.max(1, snap.xpNext)) * 100));
   const bossPct = Math.max(0, Math.min(100, (snap.bossHp / Math.max(1, snap.bossMaxHp)) * 100));
+  const flameCanUpgrade =
+    snap.flameLevel < 10 && snap.flameUpgradeCost > 0 && snap.magicXp >= snap.flameUpgradeCost;
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none overflow-hidden">
@@ -50,8 +52,8 @@ export function GameHud({
       ))}
 
       {/* Top-Left: Compact Knight Vitality & Resources (safe for narrow phones) */}
-      <div className="absolute top-3 left-3 safe-pt safe-px flex flex-col gap-1.5 w-[178px] sm:w-64">
-        <div className="bg-[#0b0d12]/82 border border-[#b8924d]/40 px-2.5 py-2 sm:px-3 sm:py-2.5">
+      <div className="absolute top-3 left-3 safe-pt safe-px flex flex-col gap-1.5 w-[148px] sm:w-64">
+        <div className="bg-[#0b0d12]/82 border border-[#b8924d]/40 px-2 py-1.5 sm:px-3 sm:py-2.5">
           <div className="flex items-baseline justify-between gap-1 text-[11px] sm:text-xs mb-1">
             <span
               className="font-semibold tracking-wider text-[#f0e6cf] whitespace-nowrap"
@@ -158,20 +160,21 @@ export function GameHud({
         )}
       </div>
 
-      {/* Top-Right: Compact RPG Controls + Touch Toggle + Audio + Pause (touch >=40px) */}
-      <div className="absolute top-3 right-3 safe-pt safe-px flex items-center gap-1 sm:gap-1.5 pointer-events-auto">
+      {/* Top-Right: Compact RPG Controls + Touch Toggle + Audio + Pause (touch friendly) */}
+      <div className="absolute top-3 right-2.5 sm:right-3 safe-pt safe-px flex items-center gap-1 sm:gap-1.5 pointer-events-auto">
         <button
           type="button"
           onClick={onOpenSkills}
           title="Árbol de habilidades (T)"
           aria-label="Habilidades"
-          className="flex items-center justify-center gap-1 min-w-[38px] min-h-[38px] sm:px-2.5 py-2 text-xs font-medium text-[#ede3cf] bg-[#0b0d12]/85 border border-[#b8924d]/38 hover:border-[#e6be72] transition-colors cursor-pointer"
+          className="flex items-center justify-center gap-0.5 sm:gap-1 min-w-[34px] min-h-[34px] px-1.5 sm:min-w-[38px] sm:min-h-[38px] sm:px-2.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-medium text-[#ede3cf] bg-[#0b0d12]/85 border border-[#b8924d]/38 hover:border-[#e6be72] transition-colors cursor-pointer"
         >
-          <Sparkles className="w-4 h-4 text-[#dfb45c]" />
+          <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#dfb45c]" />
           <span className="hidden lg:inline">Habilidades</span>
           {snap.skillPoints > 0 && (
             <span className="font-mono tabular-nums text-[#ffd56b]">+{snap.skillPoints}</span>
           )}
+          {flameCanUpgrade && <Flame className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#ff8a36]" />}
         </button>
 
         <button
@@ -179,9 +182,9 @@ export function GameHud({
           onClick={onOpenForge}
           title="Equipo y Forja (I)"
           aria-label="Forja"
-          className="flex items-center justify-center gap-1 min-w-[38px] min-h-[38px] sm:px-2.5 py-2 text-xs font-medium text-[#ede3cf] bg-[#0b0d12]/85 border border-[#b8924d]/38 hover:border-[#e6be72] transition-colors cursor-pointer"
+          className="flex items-center justify-center gap-1 min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] sm:px-2.5 py-1.5 sm:py-2 text-xs font-medium text-[#ede3cf] bg-[#0b0d12]/85 border border-[#b8924d]/38 hover:border-[#e6be72] transition-colors cursor-pointer"
         >
-          <Hammer className="w-4 h-4 text-[#dfb45c]" />
+          <Hammer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#dfb45c]" />
           <span className="hidden lg:inline">Forja</span>
         </button>
 
@@ -190,31 +193,35 @@ export function GameHud({
           onClick={onToggleTouchControls}
           title={showTouchControls ? 'Ocultar controles táctiles' : 'Mostrar controles táctiles'}
           aria-label={showTouchControls ? 'Ocultar controles táctiles' : 'Mostrar controles táctiles'}
-          className={`flex items-center justify-center min-w-[38px] min-h-[38px] p-2 border transition-colors cursor-pointer ${
+          className={`flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] p-1.5 sm:p-2 border transition-colors cursor-pointer ${
             showTouchControls
               ? 'bg-[#2a2315]/90 border-[#e6be72]/70 text-[#f5d592]'
               : 'bg-[#0b0d12]/85 border-[#b8924d]/38 text-[#c49c56]'
           }`}
         >
-          <Gamepad2 className="w-4 h-4" />
+          <Gamepad2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </button>
 
         <button
           type="button"
           onClick={onToggleMute}
           aria-label={snap.muted ? 'Activar audio' : 'Silenciar audio'}
-          className="flex items-center justify-center min-w-[38px] min-h-[38px] p-2 text-[#ede3cf] bg-[#0b0d12]/85 border border-[#b8924d]/38 hover:border-[#e6be72] transition-colors cursor-pointer"
+          className="flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] p-1.5 sm:p-2 text-[#ede3cf] bg-[#0b0d12]/85 border border-[#b8924d]/38 hover:border-[#e6be72] transition-colors cursor-pointer"
         >
-          {snap.muted ? <VolumeX className="w-4 h-4 text-[#c49c56]" /> : <Volume2 className="w-4 h-4 text-[#c49c56]" />}
+          {snap.muted ? (
+            <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#c49c56]" />
+          ) : (
+            <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#c49c56]" />
+          )}
         </button>
 
         <button
           type="button"
           onClick={onPause}
           aria-label="Pausa"
-          className="flex items-center justify-center min-w-[38px] min-h-[38px] p-2 text-[#ede3cf] bg-[#0b0d12]/85 border border-[#b8924d]/38 hover:border-[#e6be72] transition-colors cursor-pointer"
+          className="flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] p-1.5 sm:p-2 text-[#ede3cf] bg-[#0b0d12]/85 border border-[#b8924d]/38 hover:border-[#e6be72] transition-colors cursor-pointer"
         >
-          <Pause className="w-4 h-4 text-[#c49c56]" />
+          <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#c49c56]" />
         </button>
       </div>
 
@@ -282,10 +289,11 @@ export function GameHud({
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 pointer-events-auto">
             <SkillButton
               hotkey="1"
-              label="Embate Ígneo"
+              label={`Llamas Nv.${snap.flameLevel}`}
               cd={snap.skillCooldowns.ember}
               maxCd={snap.skillCooldowns.emberMax}
-              accent="#e86a2c"
+              accent={flameCanUpgrade ? '#ff9f43' : '#e86a2c'}
+              upgradeReady={flameCanUpgrade}
               onClick={() => onSkillClick('ember')}
             />
             <SkillButton
@@ -365,10 +373,11 @@ interface SkillButtonProps {
   cd: number;
   maxCd: number;
   accent: string;
+  upgradeReady?: boolean;
   onClick: () => void;
 }
 
-function SkillButton({ hotkey, label, cd, maxCd, accent, onClick }: SkillButtonProps) {
+function SkillButton({ hotkey, label, cd, maxCd, accent, upgradeReady = false, onClick }: SkillButtonProps) {
   const ready = cd <= 0.05;
   const pct = ready ? 0 : Math.min(100, (cd / Math.max(0.1, maxCd)) * 100);
   return (
@@ -378,6 +387,7 @@ function SkillButton({ hotkey, label, cd, maxCd, accent, onClick }: SkillButtonP
       className="relative w-24 sm:w-28 h-12 bg-[#0b0d12]/88 border flex flex-col items-center justify-center px-1.5 overflow-hidden cursor-pointer transition-colors"
       style={{
         borderColor: ready ? accent : 'rgba(120,115,105,0.4)',
+        boxShadow: upgradeReady ? '0 0 10px rgba(255, 138, 54, 0.35)' : undefined,
       }}
     >
       {!ready && (
@@ -386,8 +396,11 @@ function SkillButton({ hotkey, label, cd, maxCd, accent, onClick }: SkillButtonP
           style={{ height: `${pct}%` }}
         />
       )}
-      <span className="relative z-10 text-[10px] font-mono tabular-nums text-[#d8b46d]">
-        [{hotkey}] {!ready ? `${cd.toFixed(1)}s` : ''}
+      <span className="relative z-10 text-[10px] font-mono tabular-nums text-[#d8b46d] flex items-center gap-1">
+        <span>
+          [{hotkey}] {!ready ? `${cd.toFixed(1)}s` : ''}
+        </span>
+        {upgradeReady && <span className="text-[#ff9c42] font-bold">↑</span>}
       </span>
       <span className="relative z-10 text-[11px] font-medium text-[#f2ead8] whitespace-nowrap truncate max-w-full">
         {label}

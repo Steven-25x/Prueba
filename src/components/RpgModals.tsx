@@ -1,8 +1,9 @@
-import { X } from 'lucide-react';
+import { Flame, X } from 'lucide-react';
 import {
   canUnlockSkill,
   computeDerivedStats,
   EQUIPMENT_DEFS,
+  FLAME_MAX_LEVEL,
   getUpgradeCost,
   SKILL_NODES,
 } from '../game/rpgData';
@@ -18,6 +19,7 @@ interface RpgModalsProps {
   onNextZone: () => void;
   onUnlockSkill: (skill: SkillNodeDef) => void;
   onUpgradeEquipment: (slot: EquipmentSlot) => void;
+  onUpgradeFlame: () => void;
   onOpenSkills: () => void;
   onOpenForge: () => void;
 }
@@ -31,6 +33,7 @@ export function RpgModals({
   onNextZone,
   onUnlockSkill,
   onUpgradeEquipment,
+  onUpgradeFlame,
   onOpenSkills,
   onOpenForge,
 }: RpgModalsProps) {
@@ -49,6 +52,8 @@ export function RpgModals({
         onClose={onResume}
         wide
       >
+        <FlameUpgradeCard snap={snap} onUpgradeFlame={onUpgradeFlame} />
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {branches.map((br) => {
             const nodes = SKILL_NODES.filter((n) => n.branch === br.key);
@@ -81,6 +86,8 @@ export function RpgModals({
                       totalKills: snap.totalKills,
                       bestCombo: snap.bestCombo,
                       muted: snap.muted,
+                      flameLevel: snap.flameLevel,
+                      magicXp: snap.magicXp,
                     },
                     node,
                   );
@@ -140,6 +147,8 @@ export function RpgModals({
       totalKills: snap.totalKills,
       bestCombo: snap.bestCombo,
       muted: snap.muted,
+      flameLevel: snap.flameLevel,
+      magicXp: snap.magicXp,
     });
 
     return (
@@ -434,6 +443,92 @@ function ModalShell({
           </button>
         </div>
         {children}
+      </div>
+    </div>
+  );
+}
+
+function FlameUpgradeCard({
+  snap,
+  onUpgradeFlame,
+}: {
+  snap: HudSnapshot;
+  onUpgradeFlame: () => void;
+}) {
+  const maxed = snap.flameLevel >= FLAME_MAX_LEVEL;
+  const cost = snap.flameUpgradeCost;
+  const canUpgrade = !maxed && cost > 0 && snap.magicXp >= cost;
+  const pct = maxed ? 100 : Math.min(100, (snap.magicXp / Math.max(1, cost)) * 100);
+  const st = snap.flameStats;
+
+  return (
+    <div className="mb-5 p-4 bg-[#191310] border border-[#e8792c]/55 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 flex items-center justify-center bg-[#2a170e] border border-[#ff9345]/55">
+            <Flame className="w-4 h-4 text-[#ff9345]" />
+          </div>
+          <div>
+            <div
+              className="text-sm font-semibold tracking-wider text-[#f8ead2]"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              Poder de las Llamas — Bolas de Fuego
+            </div>
+            <div className="text-[11px] text-[#e0b284]">
+              Mejora con EXP de Llamas obtenida al derrotar enemigos
+            </div>
+          </div>
+        </div>
+        <span className="text-xs font-mono font-bold tabular-nums px-2 py-0.5 bg-[#2a170e] border border-[#ff9345]/50 text-[#ffc46b]">
+          Nv. {snap.flameLevel} / {FLAME_MAX_LEVEL}
+        </span>
+      </div>
+
+      {/* XP Progress Bar */}
+      <div>
+        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#d9bfa0] mb-1">
+          <span>EXP de Llamas</span>
+          <span>{maxed ? 'MÁXIMO' : `${snap.magicXp} / ${cost} EXP`}</span>
+        </div>
+        <div className="h-2 bg-[#120c09] border border-[#8f4722]/60 overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-[#b83b14] via-[#f07624] to-[#ffd25a] origin-left transition-transform duration-150"
+            style={{ transform: `scaleX(${pct / 100})` }}
+          />
+        </div>
+      </div>
+
+      {/* Current Stats & Upgrade Action */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-[#e6d6be]">
+          <span>
+            {st.count} {st.count === 1 ? 'bola' : 'bolas'}
+          </span>
+          <span className="text-[#8a6d52]">·</span>
+          <span>Daño ×{st.damageMult}</span>
+          <span className="text-[#8a6d52]">·</span>
+          <span>Radio {st.blastRadius}m</span>
+          <span className="text-[#8a6d52]">·</span>
+          <span>{st.burnDps > 0 ? `Quemadura ${st.burnDps}/s` : 'Quemadura en Nv.2'}</span>
+          <span className="text-[#8a6d52]">·</span>
+          <span>Recarga {st.cooldown}s</span>
+        </div>
+
+        <button
+          type="button"
+          disabled={!canUpgrade}
+          onClick={onUpgradeFlame}
+          className={`px-4 py-1.5 text-xs font-semibold tracking-wide border transition-colors whitespace-nowrap ${
+            maxed
+              ? 'bg-[#1c1f28] text-[#8d8576] border-[#42424a] cursor-default'
+              : canUpgrade
+                ? 'bg-[#e66f24] text-[#1a0d05] border-[#ffd075] hover:bg-[#f58538] cursor-pointer'
+                : 'bg-[#1d1714] text-[#8c7868] border-[#4a372c] cursor-not-allowed'
+          }`}
+        >
+          {maxed ? 'Nivel máximo' : `Mejorar Llamas (${cost} EXP)`}
+        </button>
       </div>
     </div>
   );

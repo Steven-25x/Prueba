@@ -39,6 +39,8 @@ export interface SaveProgress {
   totalKills: number;
   bestCombo: number;
   muted: boolean;
+  flameLevel: number; // 1..10
+  magicXp: number; // Spendable XP earned from enemies to upgrade Fireball magic
 }
 
 export interface SkillNodeDef {
@@ -186,6 +188,17 @@ export interface HudSnapshot {
   totalKills: number;
   bestCombo: number;
   muted: boolean;
+  flameLevel: number;
+  magicXp: number;
+  flameUpgradeCost: number;
+  flameStats: {
+    count: number;
+    damageMult: number;
+    blastRadius: number;
+    burnDps: number;
+    manaCost: number;
+    cooldown: number;
+  };
   bannerText: string;
   bannerSub: string;
   bannerAlpha: number;

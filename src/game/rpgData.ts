@@ -6,6 +6,37 @@ export function xpForLevel(level: number): number {
   return Math.floor(85 + (level - 1) * 65 + Math.pow(level - 1, 1.5) * 28);
 }
 
+export const FLAME_MAX_LEVEL = 10;
+
+export function flameXpCost(currentLevel: number): number {
+  if (currentLevel >= FLAME_MAX_LEVEL) return 0;
+  return Math.round(55 + (currentLevel - 1) * 48 + Math.pow(currentLevel - 1, 1.45) * 18);
+}
+
+export function computeFlameStats(flameLevel: number, emberRank: number): {
+  count: number;
+  damageMult: number;
+  blastRadius: number;
+  burnDps: number;
+  manaCost: number;
+  cooldown: number;
+} {
+  const lv = Math.max(1, Math.min(FLAME_MAX_LEVEL, flameLevel));
+  const rankBonus = Math.max(0, emberRank - 1);
+  const count = lv >= 8 ? 5 : lv >= 6 ? 4 : lv >= 5 ? 3 : lv >= 3 ? 2 : 1;
+  const damageMult = Number((1.85 + (lv - 1) * 0.42 + rankBonus * 0.35).toFixed(2));
+  const blastRadius = Number((2.3 + (lv - 1) * 0.22 + rankBonus * 0.2).toFixed(2));
+  const burnDps = lv >= 2 ? Math.round(6 + (lv - 1) * 5 + rankBonus * 4) : 0;
+  const manaCost = Math.max(14, 22 - Math.floor((lv - 1) / 3) * 2);
+  const cooldown = Number(Math.max(2.4, 4.6 - (lv - 1) * 0.22 - rankBonus * 0.35).toFixed(2));
+  return { count, damageMult, blastRadius, burnDps, manaCost, cooldown };
+}
+
+export function canUpgradeFlame(save: SaveProgress): boolean {
+  if (save.flameLevel >= FLAME_MAX_LEVEL) return false;
+  return save.magicXp >= flameXpCost(save.flameLevel);
+}
+
 export const SKILL_NODES: SkillNodeDef[] = [
   // Rama de la Espada
   {
@@ -32,8 +63,8 @@ export const SKILL_NODES: SkillNodeDef[] = [
     branch: 'sword',
     branchLabel: 'Espada',
     tier: 3,
-    name: 'Embate Ígneo',
-    desc: 'Habilidad [1]: Carga ardiente perforante. Cada rango sube daño y reduce recarga.',
+    name: 'Poder de las Llamas',
+    desc: 'Habilidad [1]: Lanza bolas de fuego desde la palma izquierda. Sube de nivel con EXP y cada rango aumenta daño y reduce recarga.',
     maxRank: 2,
     requires: 'combo_fury',
     activeKey: '1',
@@ -206,6 +237,8 @@ export function createDefaultSave(): SaveProgress {
     totalKills: 0,
     bestCombo: 0,
     muted: false,
+    flameLevel: 1,
+    magicXp: 0,
   };
 }
 
@@ -227,6 +260,11 @@ export function loadSave(): SaveProgress {
         ...(parsed.equipment || {}),
       },
       defeatedBosses: Array.isArray(parsed.defeatedBosses) ? parsed.defeatedBosses : [],
+      flameLevel:
+        typeof parsed.flameLevel === 'number'
+          ? Math.max(1, Math.min(FLAME_MAX_LEVEL, Math.floor(parsed.flameLevel)))
+          : 1,
+      magicXp: typeof parsed.magicXp === 'number' && parsed.magicXp >= 0 ? Math.floor(parsed.magicXp) : 0,
     };
   } catch {
     return createDefaultSave();

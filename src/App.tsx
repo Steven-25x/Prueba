@@ -88,6 +88,7 @@ export default function App() {
           onNextZone={() => engineRef.current?.advanceNextZone()}
           onUnlockSkill={(skill) => engineRef.current?.unlockSkill(skill)}
           onUpgradeEquipment={(slot) => engineRef.current?.upgradeEquipment(slot)}
+          onUpgradeFlame={() => engineRef.current?.upgradeFlameMagic()}
           onOpenSkills={() => engineRef.current?.setMode('skills')}
           onOpenForge={() => engineRef.current?.setMode('forge')}
         />
